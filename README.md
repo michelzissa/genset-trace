@@ -68,7 +68,18 @@ If the difference exceeds `--threshold-w` (default 2000), the tool assigns it to
 
 ## Check against a meter
 
-Pass a second CSV with one independent total per local calendar day, for example
+Try the two synthetic files from the project root. Each reading covers one hour (3,600 seconds) and dates use UTC.
+
+```sh
+python3 -m genset_trace examples/hourly.csv --interval-s 3600 --meter examples/daily_meter.csv --json
+```
+
+- **15 January** has all 24 hours. The generator supplies 4 kW for the first hour and the grid covers the other 23. The estimate is 4 kWh. The meter reads 4.2 kWh, so the absolute error is 0.2 kWh.
+- **16 January** has a meter total but only one hour of readings. The tool excludes this date because it needs a full day for comparison.
+
+Look for `matched_days` = 1, `excluded_meter_days` = 1 and `mae_kwh` ≈ 0.2 in the JSON `comparison` object. The shorter `hybrid.csv` example above has no complete days.
+
+For your own readings, use this format for the meter CSV. Include one independent total per local calendar day.
 
 ```csv
 date,meter_kwh
