@@ -101,6 +101,31 @@ class CsvTests(unittest.TestCase):
             main(["dummy.csv", "--local-time"])
         self.assertEqual(exc.exception.code, 2)
 
+    def test_command_line_runs_flag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory) / "input.csv"
+            data.write_text(
+                self.header
+                + "2026-01-15T23:55:00+02:00,6000,0,0,0\n"
+                + "2026-01-16T00:00:00+02:00,6000,0,0,0\n",
+                encoding="utf-8",
+            )
+            with redirect_stdout(io.StringIO()) as out_runs:
+                main([str(data), "--timezone", "Europe/Helsinki", "--runs"])
+            text = out_runs.getvalue()
+            self.assertIn("2026-01-15T23:55:00+02:00 2026-01-16T00:05:00+02:00", text)
+            self.assertIn("10.0         1.000", text)
+
+            with redirect_stdout(io.StringIO()) as out_both:
+                main([str(data), "--runs", "--json"])
+            parsed = json.loads(out_both.getvalue())
+            self.assertEqual(len(parsed["runs"]), 1)
+
+            empty = Path(directory) / "empty.csv"
+            empty.write_text(self.header + "2026-01-15T12:00:00Z,500,0,0,0\n", encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as out_empty:
+                main([str(empty), "--runs"])
+            self.assertNotIn("Start", out_empty.getvalue())
 
 if __name__ == "__main__":
     unittest.main()

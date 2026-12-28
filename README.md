@@ -19,6 +19,7 @@ From this directory, run
 ```sh
 python3 -m genset_trace examples/hybrid.csv --timezone Europe/Helsinki
 python3 -m genset_trace examples/hybrid.csv --timezone Europe/Helsinki --json
+python3 -m genset_trace examples/hybrid.csv --timezone Europe/Helsinki --runs
 ```
 
 The synthetic example contains two runs. The first lasts ten minutes at 6 kW and supplies 1 kWh, split equally across midnight. The second supplies 0.3 kWh. An absent timestamp and a blank battery field together account for ten minutes of unknown operation.
