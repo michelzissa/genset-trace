@@ -1,7 +1,10 @@
 """Render the actual YAML templates against synthetic sensor states."""
+from datetime import datetime, timezone
 import math
 from pathlib import Path
 import unittest
+
+from genset_trace import Sample, analyze
 
 try:
     import yaml
@@ -10,6 +13,19 @@ except ImportError as exc:
     raise unittest.SkipTest("Blueprint checks require Jinja2 and PyYAML") from exc
 
 ROOT = Path(__file__).resolve().parents[1] / "home-assistant"
+START = datetime(2026, 1, 15, 12, tzinfo=timezone.utc)
+ROUNDING_W = 0.01  # the template state is rounded to two decimals
+
+# Load, solar, battery and grid in W (discharge and import positive), cutoff,
+# factor and the power worked out by hand. One hour at P W is P / 1000 kWh.
+SHARED_CASES = [
+    ("battery charging", (5000, 1000, -2000, 0), 2000, 1.0, 6000),  # 5000 - 1000 + 2000
+    ("grid export", (4000, 500, 0, -2500), 2000, 1.0, 6000),  # 4000 - 500 + 2500
+    ("residual equal to threshold", (3000, 1000, 0, 0), 2000, 1.0, 0),  # not above 2000
+    ("custom factor", (7000, 1000, 0, 0), 2000, 1.1, 6600),  # 6000 x 1.1
+    ("blank source", (3000, 0, 0, ""), 2000, 1.0, None),
+    ("unavailable source", (3000, 0, 0, "unavailable"), 2000, 1.0, None),
+]
 
 
 class InputLoader(yaml.SafeLoader):
@@ -72,3 +88,20 @@ class BlueprintTests(unittest.TestCase):
             self.assertIsNone(self.compute([3000, 0, 0, v]))
         self.assertIsNone(self.compute([3000, 0, 0, 0], ("W", "kWh", "W", "W")))
         self.assertIsNone(self.compute([3000, 0, 0, 0], grid_sensor=self.settings["load_sensor"]))
+
+    def test_template_and_estimator_agree(self):
+        for name, values, cutoff, factor, expected_w in SHARED_CASES:
+            with self.subTest(name):
+                template_w = self.compute(values, cutoff_w=cutoff, correction=factor)
+                powers = [None if isinstance(v, str) else v for v in values]
+                day, = analyze([Sample(START, *powers)], threshold_w=cutoff,
+                               factor=factor, interval_s=3600).days
+                if expected_w is None:
+                    self.assertIsNone(template_w)
+                    self.assertEqual(day.unknown_s, 3600)
+                    self.assertEqual(day.energy_kwh, 0)
+                    continue
+                self.assertEqual(day.unknown_s, 0)
+                self.assertAlmostEqual(template_w, expected_w, delta=ROUNDING_W)
+                self.assertAlmostEqual(day.energy_kwh * 1000, expected_w, delta=ROUNDING_W)
+                self.assertAlmostEqual(day.energy_kwh * 1000, template_w, delta=ROUNDING_W)
