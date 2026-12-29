@@ -107,13 +107,12 @@ def main(argv=None):
                 print(f"Daily mean absolute error: {check.mae_kwh:.3f} kWh")
                 print(f"Estimate only: {check.estimate_only_days} days. Meter only: {check.meter_only_days} days.")
             if args.runs and result.runs:
-                print("\nStart                     End                       Running min Estimated kwh")
+                print("\nStart                     End                       Running min Estimated kWh")
                 for run in result.runs:
                     print(
                         f"{run.start.isoformat()} {run.end.isoformat()} "
                         f"{run.duration_s / 60:11.1f} {run.energy_kwh:13.3f}"
-                  )
-                
+                    )
     except (ValueError, OSError, csv.Error, OverflowError) as error:
         parser.error(str(error))
 
