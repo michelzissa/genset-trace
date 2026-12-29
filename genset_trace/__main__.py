@@ -29,6 +29,8 @@ def _rows(stream, columns):
 
 
 def _moment(text, zone, local_time):
+    if not any(separator in text for separator in ("T", "t", " ")):
+        raise ValueError("Include a time of day in every timestamp")
     moment = datetime.fromisoformat(text.removesuffix("Z") + ("+00:00" if text.endswith("Z") else ""))
     if moment.utcoffset() is not None:
         return moment
