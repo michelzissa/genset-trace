@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -29,9 +29,16 @@ def _rows(stream, columns):
 
 
 def _moment(text, zone, local_time):
-    if not any(separator in text for separator in ("T", "t", " ")):
-        raise ValueError("Include a time of day in every timestamp")
-    moment = datetime.fromisoformat(text.removesuffix("Z") + ("+00:00" if text.endswith("Z") else ""))
+    stamp = text.removesuffix("Z")
+    # Reject a complete date alone while preserving datetime.fromisoformat separators.
+    if len(stamp) <= 10:
+        try:
+            date.fromisoformat(stamp)
+        except ValueError:
+            pass
+        else:
+            raise ValueError("Include a time of day in every timestamp")
+    moment = datetime.fromisoformat(stamp + ("+00:00" if text.endswith("Z") else ""))
     if moment.utcoffset() is not None:
         return moment
     if not local_time:
