@@ -102,38 +102,36 @@ class CsvTests(unittest.TestCase):
         self.assertEqual(exc.exception.code, 2)
 
     def test_command_line_runs_flag(self):
+        sample = Path(__file__).resolve().parents[1] / "examples" / "hybrid.csv"
+        args = [str(sample), "--timezone", "Europe/Helsinki"]
+        with redirect_stdout(io.StringIO()) as summary:
+            main(args)
+        with redirect_stdout(io.StringIO()) as detailed:
+            main(args + ["--runs"])
+        self.assertNotIn("Start", summary.getvalue())
+        self.assertTrue(detailed.getvalue().startswith(summary.getvalue()))
+        table = detailed.getvalue()[len(summary.getvalue()):].strip().splitlines()
+        self.assertEqual([line.split() for line in table], [
+            ["Start", "End", "Running", "min", "Estimated", "kWh"],
+            ["2026-01-15T23:55:00+02:00", "2026-01-16T00:05:00+02:00", "10.0", "1.000"],
+            ["2026-01-16T00:20:00+02:00", "2026-01-16T00:25:00+02:00", "5.0", "0.300"],
+        ])
+
+        with redirect_stdout(io.StringIO()) as plain_json:
+            main(args + ["--json"])
+        with redirect_stdout(io.StringIO()) as both:
+            main(args + ["--runs", "--json"])
+        self.assertEqual(json.loads(both.getvalue()), json.loads(plain_json.getvalue()))
+        self.assertEqual(len(json.loads(both.getvalue())["runs"]), 2)
+
+    def test_runs_flag_with_no_runs(self):
         with tempfile.TemporaryDirectory() as directory:
-            data = Path(directory) / "input.csv"
-            data.write_text(
-                self.header
-                + "2026-01-15T23:55:00+02:00,6000,0,0,0\n"
-                + "2026-01-16T00:00:00+02:00,6000,0,0,0\n",
-                encoding="utf-8",
-            )
-            with redirect_stdout(io.StringIO()) as out_runs:
-                main([str(data), "--timezone", "Europe/Helsinki", "--runs"])
-            text = out_runs.getvalue()
-            self.assertIn("2026-01-15T23:55:00+02:00 2026-01-16T00:05:00+02:00", text)
-            self.assertIn("10.0         1.000", text)
-
-            with redirect_stdout(io.StringIO()) as out_both:
-                main([str(data), "--runs", "--json"])
-            parsed = json.loads(out_both.getvalue())
-            self.assertEqual(len(parsed["runs"]), 1)
-
-            empty = Path(directory) / "empty.csv"
-            empty.write_text(self.header + "2026-01-15T12:00:00Z,500,0,0,0\n", encoding="utf-8")
-            with redirect_stdout(io.StringIO()) as out_empty:
-                main([str(empty), "--runs"])
-            self.assertNotIn("Start", out_empty.getvalue())
-
-            sample = Path(__file__).resolve().parents[1] / "examples" / "hybrid.csv"
-            with redirect_stdout(io.StringIO()) as out_hybrid:
-                main([str(sample), "--timezone", "Europe/Helsinki", "--runs"])
-            lines = [line.split() for line in out_hybrid.getvalue().strip().splitlines()]
-            self.assertEqual(len(lines[-2]), 4)
-            self.assertGreater(float(lines[-2][2]), 0)
-            self.assertEqual(lines[-1][-2:], ["5.0", "0.300"])
+            data = Path(directory) / "quiet.csv"
+            data.write_text(self.header + "2026-01-15T12:00:00Z,500,0,0,0\n", encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as output:
+                main([str(data), "--runs"])
+            self.assertIn("0 estimated runs", output.getvalue())
+            self.assertNotIn("Start", output.getvalue())
 
 
 if __name__ == "__main__":
