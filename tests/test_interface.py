@@ -127,5 +127,14 @@ class CsvTests(unittest.TestCase):
                 main([str(empty), "--runs"])
             self.assertNotIn("Start", out_empty.getvalue())
 
+            sample = Path(__file__).resolve().parents[1] / "examples" / "hybrid.csv"
+            with redirect_stdout(io.StringIO()) as out_hybrid:
+                main([str(sample), "--timezone", "Europe/Helsinki", "--runs"])
+            lines = [line.split() for line in out_hybrid.getvalue().strip().splitlines()]
+            self.assertEqual(len(lines[-2]), 4)
+            self.assertGreater(float(lines[-2][2]), 0)
+            self.assertEqual(lines[-1][-2:], ["5.0", "0.300"])
+
+
 if __name__ == "__main__":
     unittest.main()
