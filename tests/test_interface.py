@@ -78,6 +78,26 @@ class CsvTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(samples_from_csv(source, ZoneInfo("America/New_York"), local_time=True))
 
+    def test_date_only_timestamps_are_rejected(self):
+        for stamp in ("2026-01-15", "2026-01-15Z"):
+            for local_time in (False, True):
+                with self.subTest(stamp=stamp, local_time=local_time):
+                    source = io.StringIO(self.header + f"{stamp},6000,0,0,0\n")
+                    with self.assertRaisesRegex(ValueError, r"Line 2:.*time"):
+                        list(samples_from_csv(source, UTC, local_time=local_time))
+
+    def test_explicit_midnight_timestamps_are_accepted(self):
+        for stamp, local_time, expected in (
+            ("2026-01-15T00:00Z", False, START),
+            ("2026-01-15T00:00:00+00:00", False, START),
+            ("2026-01-15 00:00", True, START),
+            ("2026-01-15_00:00Z", False, START),
+        ):
+            with self.subTest(stamp=stamp, local_time=local_time):
+                source = io.StringIO(self.header + f"{stamp},6000,0,0,0\n")
+                row, = samples_from_csv(source, UTC, local_time=local_time)
+                self.assertEqual(row.at, expected)
+
     def test_bad_csv_and_timestamps(self):
         for data in ("a,b\n", self.header + "2026-01-01T01:00,1,2,3,4\n",
                      self.header + "2026-01-01T01:00Z,1,2,3\n",
