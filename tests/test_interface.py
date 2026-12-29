@@ -9,7 +9,7 @@ import unittest
 from zoneinfo import ZoneInfo
 
 from genset_trace import Sample, analyze, compare
-from genset_trace.__main__ import main, meter_from_csv, samples_from_csv
+from genset_trace.__main__ import FIELDS, main, meter_from_csv, samples_from_csv
 
 UTC = timezone.utc
 START = datetime(2026, 1, 15, tzinfo=UTC)
@@ -173,6 +173,68 @@ class CsvTests(unittest.TestCase):
             self.assertIn("0 estimated runs", output.getvalue())
             self.assertNotIn("Start", output.getvalue())
 
+
+
+    def test_bad_power_values_name_line_and_column(self):
+        for header, row, columns, expected in (
+            (self.header, "2026-01-15T00:00Z,DEMO_RAW_CELL,0,0,0\n", None, "Line 2: load_w: not a number"),
+            (self.header, "2026-01-15T00:00Z,6000,NaN,0,0\n", None, "Line 2: solar_w: not a finite number"),
+            (self.header, "2026-01-15T00:00Z,6000,0,-inf,0\n", None, "Line 2: battery_w: not a finite number"),
+            ("Time,Demand,PV,Storage,Utility\n", "2026-01-15 02:00,DEMO_RAW_CELL,3000,0,0\n",
+             ("Time", "Demand", "PV", "Storage", "Utility"), "Line 2: Demand: not a number"),
+        ):
+            with self.subTest(expected=expected):
+                with self.assertRaises(ValueError) as caught:
+                    list(samples_from_csv(io.StringIO(header + row), ZoneInfo("UTC"),
+                                          local_time=columns is not None, columns=columns or FIELDS))
+                message = str(caught.exception)
+                self.assertRegex(message, expected.replace("(", r"\(").replace(")", r"\)"))
+                self.assertNotIn("DEMO_RAW_CELL", message)
+                self.assertNotIn("3000", message)
+
+    def test_blank_power_cells_stay_unknown(self):
+        source = io.StringIO(self.header + "2026-01-15T00:00Z,,6000,,0\n")
+        row, = samples_from_csv(source, ZoneInfo("UTC"))
+        self.assertIsNone(row.load_w)
+        self.assertIsNone(row.battery_w)
+        self.assertEqual((row.solar_w, row.grid_w), (6000, 0))
+
+    def test_bad_meter_values_name_line_and_column(self):
+        for row, expected in (
+            ("2026-01-15,DEMO_METER_X\n", "Line 2: meter_kwh: not a number"),
+            ("2026-01-15,NaN\n", "Line 2: meter_kwh: not a finite number"),
+            ("2026-01-15,inf\n", "Line 2: meter_kwh: not a finite number"),
+            ("2026-01-15,\n", "Line 2: meter_kwh is empty"),
+        ):
+            with self.subTest(expected=expected):
+                with self.assertRaises(ValueError) as caught:
+                    meter_from_csv(io.StringIO("date,meter_kwh\n" + row))
+                message = str(caught.exception)
+                self.assertIn(expected, message)
+                self.assertNotIn("DEMO_METER_X", message)
+
+    def test_command_line_hides_bad_cells_from_stderr(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data, meter = Path(directory) / "input.csv", Path(directory) / "meter.csv"
+            data.write_text(self.header + "2026-01-15T00:00Z,DEMO_RAW_CELL,0,0,0\n", encoding="utf-8")
+            meter.write_text("date,meter_kwh\n2026-01-15,DEMO_METER_X\n", encoding="utf-8")
+            for args, expected in (
+                ([str(data)], "Line 2: load_w: not a number"),
+                ([str(data), "--meter", str(meter)], "Line 2: load_w: not a number"),
+            ):
+                with self.subTest(args=args), redirect_stderr(io.StringIO()) as err, \
+                        self.assertRaises(SystemExit) as exc:
+                    main(args)
+                self.assertEqual(exc.exception.code, 2)
+                self.assertIn(expected, err.getvalue())
+                self.assertNotIn("DEMO_RAW_CELL", err.getvalue())
+                self.assertNotIn("DEMO_METER_X", err.getvalue())
+            data.write_text(self.header + "2026-01-15T00:00Z,6000,0,0,0\n", encoding="utf-8")
+            with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as exc:
+                main([str(data), "--meter", str(meter)])
+            self.assertEqual(exc.exception.code, 2)
+            self.assertIn("Line 2: meter_kwh: not a number", err.getvalue())
+            self.assertNotIn("DEMO_METER_X", err.getvalue())
 
 if __name__ == "__main__":
     unittest.main()
