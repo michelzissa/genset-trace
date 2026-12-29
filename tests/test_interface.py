@@ -91,6 +91,7 @@ class CsvTests(unittest.TestCase):
             ("2026-01-15T00:00Z", False, START),
             ("2026-01-15T00:00:00+00:00", False, START),
             ("2026-01-15 00:00", True, START),
+            ("2026-01-15_00:00Z", False, START),
         ):
             with self.subTest(stamp=stamp, local_time=local_time):
                 source = io.StringIO(self.header + f"{stamp},6000,0,0,0\n")
