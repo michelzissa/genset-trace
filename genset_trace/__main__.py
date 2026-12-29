@@ -73,6 +73,7 @@ def main(argv=None):
     parser.add_argument("--factor", default=1.0, type=float, help="Multiplier for site-specific calibration (default 1.0)")
     parser.add_argument("--meter", help="Optional CSV of local date,meter_kwh totals")
     parser.add_argument("--json", action="store_true", help="Emit days, runs and any meter comparison as JSON")
+    parser.add_argument("--runs", action="store_true", help="Show individual estimated runs")
     args = parser.parse_args(argv)
     if args.local_time and not args.timezone:
         parser.error("--local-time requires --timezone for local timestamps")
@@ -105,6 +106,13 @@ def main(argv=None):
                 print(f"{check.matched_days} matched days, {check.excluded_meter_days} excluded meter days")
                 print(f"Daily mean absolute error: {check.mae_kwh:.3f} kWh")
                 print(f"Estimate only: {check.estimate_only_days} days. Meter only: {check.meter_only_days} days.")
+            if args.runs and result.runs:
+                print("\nStart                     End                       Running min Estimated kWh")
+                for run in result.runs:
+                    print(
+                        f"{run.start.isoformat()} {run.end.isoformat()} "
+                        f"{run.duration_s / 60:11.1f} {run.energy_kwh:13.3f}"
+                    )
     except (ValueError, OSError, csv.Error, OverflowError) as error:
         parser.error(str(error))
 
