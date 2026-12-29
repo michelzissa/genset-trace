@@ -11,3 +11,5 @@ dist/
 *.json
 *.csv
 !examples/hybrid.csv
+!examples/hourly.csv
+!examples/daily_meter.csv

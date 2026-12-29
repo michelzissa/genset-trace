@@ -96,6 +96,26 @@ class CsvTests(unittest.TestCase):
             self.assertEqual(result["comparison"]["mae_kwh"], 0)
             self.assertEqual(result["runs"][0]["duration_s"], 86400)
 
+    def test_daily_meter_example_excludes_partial_day(self):
+        examples = Path(__file__).resolve().parents[1] / "examples"
+        meter = examples / "daily_meter.csv"
+        with redirect_stdout(io.StringIO()) as output:
+            main([str(examples / "hourly.csv"), "--interval-s", "3600",
+                  "--meter", str(meter), "--json"])
+        report = json.loads(output.getvalue())
+
+        full, partial = report["days"]
+        self.assertEqual((full["observed_s"], partial["observed_s"]), (86400, 3600))
+        self.assertAlmostEqual(full["energy_kwh"], 4.0)
+        # A meter date with no readings would also count as excluded.
+        with meter.open(encoding="utf-8", newline="") as source:
+            self.assertEqual(meter_from_csv(source), {full["date"]: 4.2, partial["date"]: 8.0})
+
+        comparison = report["comparison"]
+        self.assertEqual(comparison["matched_days"], 1)
+        self.assertEqual(comparison["excluded_meter_days"], 1)
+        self.assertAlmostEqual(comparison["mae_kwh"], 0.2)
+
     def test_command_line_requires_explicit_local_time_zone(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
             main(["dummy.csv", "--local-time"])
