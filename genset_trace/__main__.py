@@ -6,6 +6,7 @@ import csv
 from dataclasses import asdict
 from datetime import date, datetime, timezone
 import json
+import math
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -51,12 +52,26 @@ def _moment(text, zone, local_time):
     return a
 
 
+def _reading(text, column):
+    if not text:
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        raise ValueError(f"{column}: not a number") from None
+    if not math.isfinite(value):
+        raise ValueError(f"{column}: not a finite number")
+    return value
+
+
 def samples_from_csv(stream, zone, *, local_time=False, columns=FIELDS):
     if len(columns) != 5 or len(set(columns)) != 5 or not all(columns):
         raise ValueError("Specify five distinct nonempty column names")
     for line, (stamp, *values) in _rows(stream, columns):
         try:
-            yield Sample(_moment(stamp, zone, local_time), *(float(v) if v else None for v in values))
+            moment = _moment(stamp, zone, local_time)
+            readings = [_reading(value, columns[index + 1]) for index, value in enumerate(values)]
+            yield Sample(moment, *readings)
         except ValueError as error:
             raise ValueError(f"Line {line}: {error}") from error
 
@@ -66,7 +81,12 @@ def meter_from_csv(stream):
     for line, (day, value) in _rows(stream, ("date", "meter_kwh")):
         if day in meter:
             raise ValueError(f"Line {line}: duplicate meter date {day}")
-        meter[day] = float(value)
+        if not value:
+            raise ValueError(f"Line {line}: meter_kwh is empty")
+        try:
+            meter[day] = _reading(value, "meter_kwh")
+        except ValueError as error:
+            raise ValueError(f"Line {line}: {error}") from error
     return meter
 
 
