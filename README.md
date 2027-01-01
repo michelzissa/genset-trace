@@ -80,7 +80,11 @@ python3 -m genset_trace examples/hourly.csv --interval-s 3600 --meter examples/d
 - **2026-01-15** has all 24 readings. The first row shows a 4,000 W load with no grid, solar or battery contribution. The grid covers the load for the next 23 hours. Estimated generator energy is 4 kW × 1 hour = 4 kWh, compared with 4.2 kWh on the meter.
 - **2026-01-16** has a meter total of 8 kWh, but the readings cover only midnight to 01:00. The tool excludes this date because the other 23 hours are missing.
 
-In the JSON `comparison` object, expect `matched_days` = 1 and `excluded_meter_days` = 1. Only 15 January contributes to the mean absolute error, so `mae_kwh` is approximately 0.2 kWh (4.2 − 4.0).
+In the JSON `comparison` object, expect `matched_days` = 1 and `excluded_meter_days` = 1. Only 15 January contributes to the mean absolute error, so `mae_kwh` is approximately 0.2 kWh (4.2 − 4.0). `excluded_meter_day_details` lists each excluded date once with its `reason`, checked in this order:
+
+1. `outside_report`: the date is not present in the report.
+2. `partial_coverage`: the report span does not cover the full local calendar day (observed plus unknown seconds do not match the day length).
+3. `missing_readings`: the report spans the full local calendar day, but one or more intervals are unknown (missing channel or gap exceeding `--interval-s`).
 
 For your own meter CSV, supply one independent total per local calendar day in this format.
 
