@@ -7,7 +7,7 @@ from math import isfinite
 from typing import Iterable, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-__all__ = ["Sample", "Run", "Day", "Report", "analyze", "compare", "Comparison"]
+__all__ = ["Sample", "Run", "Day", "Report", "analyze", "compare", "Comparison", "ExcludedMeterDay"]
 
 
 @dataclass(frozen=True)
@@ -151,6 +151,12 @@ def analyze(samples: Iterable[Sample], *, threshold_w: float = 2000,
 
 
 @dataclass(frozen=True)
+class ExcludedMeterDay:
+    date: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class Comparison:
     matched_days: int
     excluded_meter_days: int
@@ -160,6 +166,7 @@ class Comparison:
     mae_kwh: float
     positive_day_mae_kwh: float | None
     absolute_error_ratio: float | None
+    excluded_meter_day_details: tuple[ExcludedMeterDay, ...] = ()
 
 
 def compare(report: Report, meter_kwh: Mapping[str, float]) -> Comparison:
@@ -167,6 +174,7 @@ def compare(report: Report, meter_kwh: Mapping[str, float]) -> Comparison:
     zone = ZoneInfo(report.timezone)
     days = {d.date: d for d in report.days}
     pairs = []
+    excluded = []
     for key, reference in meter_kwh.items():
         _number(reference, "meter_kwh")
         if reference < 0:
@@ -176,18 +184,27 @@ def compare(report: Report, meter_kwh: Mapping[str, float]) -> Comparison:
             raise ValueError("Use YYYY-MM-DD dates for meter totals")
         length = (_midnight(day + timedelta(days=1), zone) - _midnight(day, zone)).total_seconds()
         d = days.get(key)
-        if d and d.unknown_s == 0 and abs(d.observed_s - length) < 1e-6:
+        if d is None:
+            excluded.append(ExcludedMeterDay(key, "outside_report"))
+        elif abs(d.observed_s + d.unknown_s - length) >= 1e-6:
+            excluded.append(ExcludedMeterDay(key, "partial_coverage"))
+        elif d.unknown_s != 0:
+            excluded.append(ExcludedMeterDay(key, "missing_readings"))
+        else:
             pairs.append((d.energy_kwh, reference))
     if not pairs:
-        raise ValueError("No complete days overlap the meter data")
+        detail = ", ".join(f"{item.date} ({item.reason})" for item in excluded)
+        message = "No complete days overlap the meter data"
+        raise ValueError(f"{message}: {detail}" if detail else message)
     absolute = sum(abs(x - y) for x, y in pairs)
     total = sum(y for x, y in pairs)
     positive_errors = [abs(x - y) for x, y in pairs if y > 0]
     return Comparison(
-        len(pairs), len(meter_kwh) - len(pairs), len(positive_errors),
+        len(pairs), len(excluded), len(positive_errors),
         sum(x > 0 and y == 0 for x, y in pairs),
         sum(x == 0 and y > 0 for x, y in pairs),
         absolute / len(pairs),
         sum(positive_errors) / len(positive_errors) if positive_errors else None,
         absolute / total if total else None,
+        tuple(excluded),
     )

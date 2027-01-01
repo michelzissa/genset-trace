@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from zoneinfo import ZoneInfo
 
-from genset_trace import Sample, analyze, compare
+from genset_trace import ExcludedMeterDay, Sample, analyze, compare
 from genset_trace.__main__ import FIELDS, main, meter_from_csv, samples_from_csv
 
 UTC = timezone.utc
@@ -24,8 +24,51 @@ class ComparisonTests(unittest.TestCase):
         report = analyze(hours(START, 25), interval_s=3600)
         c = compare(report, {"2026-01-15": 70, "2026-01-16": 3, "2026-01-17": 2})
         self.assertEqual((c.matched_days, c.excluded_meter_days), (1, 2))
+        self.assertEqual(c.excluded_meter_day_details, (
+            ExcludedMeterDay("2026-01-16", "partial_coverage"),
+            ExcludedMeterDay("2026-01-17", "outside_report"),
+        ))
         self.assertEqual(c.mae_kwh, 2)
         self.assertAlmostEqual(c.absolute_error_ratio, 2 / 70)
+
+    def test_excluded_meter_day_reasons_and_precedence(self):
+        # Day 15: partial first day (starts 12:00) AND missing channel at 13:00 -> partial_coverage wins.
+        # Day 16: full 24h span with missing channel at 05:00 -> missing_readings.
+        # Day 17: full 24h span, complete readings -> matched.
+        # Day 18: partial last day (ends 06:00) -> partial_coverage.
+        # Day 19: absent from report -> outside_report.
+        samples = [
+            Sample(START + timedelta(hours=h), None if h in (13, 29) else 3000, 0, 0, 0)
+            for h in range(12, 78)
+        ]
+        report = analyze(samples, interval_s=3600)
+        c = compare(report, {
+            "2026-01-15": 30,
+            "2026-01-16": 69,
+            "2026-01-17": 70,
+            "2026-01-18": 18,
+            "2026-01-19": 0,
+        })
+        self.assertEqual((c.matched_days, c.excluded_meter_days), (1, 4))
+        self.assertEqual(len(c.excluded_meter_day_details), c.excluded_meter_days)
+        self.assertEqual(c.excluded_meter_day_details, (
+            ExcludedMeterDay("2026-01-15", "partial_coverage"),
+            ExcludedMeterDay("2026-01-16", "missing_readings"),
+            ExcludedMeterDay("2026-01-18", "partial_coverage"),
+            ExcludedMeterDay("2026-01-19", "outside_report"),
+        ))
+        self.assertEqual(c.mae_kwh, 2)
+        self.assertAlmostEqual(c.absolute_error_ratio, 2 / 70)
+
+    def test_all_meter_days_excluded_reports_reasons(self):
+        # 24h span with a gap inside the day -> missing_readings.
+        samples = list(hours(START, 10)) + list(hours(START + timedelta(hours=12), 12))
+        report = analyze(samples, interval_s=3600)
+        with self.assertRaisesRegex(
+            ValueError,
+            r"No complete days overlap the meter data: 2026-01-15 \(missing_readings\), 2026-01-16 \(outside_report\)",
+        ):
+            compare(report, {"2026-01-15": 60, "2026-01-16": 0})
 
     def test_zero_generation_and_meter_only(self):
         report = analyze(hours(START, 48, 0), interval_s=3600)
@@ -45,6 +88,8 @@ class ComparisonTests(unittest.TestCase):
             report = analyze(hours(s, length), interval_s=3600, timezone="America/New_York")
             c = compare(report, {s.date().isoformat(): 3 * length})
             self.assertEqual(c.mae_kwh, 0)
+            self.assertEqual((c.matched_days, c.excluded_meter_days), (1, 0))
+            self.assertEqual(c.excluded_meter_day_details, ())
 
     def test_incomplete_data_and_invalid_meters(self):
         report = analyze(hours(START, 16), interval_s=3600)
